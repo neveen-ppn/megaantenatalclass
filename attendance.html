@@ -1,0 +1,953 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Mega Antenatal Event — Attendance</title>
+
+<!-- ════════════════════════════════════════════════════════
+     SETUP — fill in these 3 things before uploading
+     ════════════════════════════════════════════════════════
+
+  1. STAFF_PIN  — 4-digit PIN your team will enter to access admin
+  2. APP_URL    — your GitHub Pages URL (no trailing slash)
+  3. firebaseConfig — from Firebase Console → Project Settings → Your Apps
+
+  FIRESTORE RULES — paste this in Firebase Console → Firestore → Rules:
+  ───────────────────────────────────────────────────────────
+  rules_version = '2';
+  service cloud.firestore {
+    match /databases/{database}/documents {
+      match /{document=**} {
+        allow read, write: if true;
+      }
+    }
+  }
+  ─────────────────────────────────────────────────────────── -->
+
+<script>
+  const STAFF_PIN = '1234';  // ← CHANGE THIS
+  const APP_URL   = 'https://YOUR-USERNAME.github.io/YOUR-REPO'; // ← CHANGE THIS
+
+  const firebaseConfig = {
+    apiKey:            "AIzaSyD6gHW8LraXOfxuER_T6igTmckZ41XR1dM",
+    authDomain:        "megaantenatal.firebaseapp.com",
+    projectId:         "megaantenatal",
+    storageBucket:     "megaantenatal.firebasestorage.app",
+    messagingSenderId: "617826860807",
+    appId:             "1:617826860807:web:7b2f8045d4739b713c0fa2"
+  };
+</script>
+
+<!-- Firebase -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<!-- QR generation -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<!-- QR scanning -->
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+:root{
+  --pink:#c2175b;--pink-dark:#9c1348;--teal:#00897b;
+  --bg:#fdf6f9;--surface:#fff;--border:#e8dde8;
+  --text:#2d1b2e;--muted:#9c8a9e;--error:#c62828;--success:#2e7d32;
+}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+
+/* ── PIN SCREEN ── */
+#pin-screen{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:24px}
+.pin-card{background:var(--surface);border-radius:20px;padding:32px 28px;width:100%;max-width:360px;box-shadow:0 4px 24px rgba(194,23,91,.12);text-align:center}
+.pin-logo{font-size:2.4rem;margin-bottom:8px}
+.pin-title{font-size:1.3rem;font-weight:800;color:var(--pink);margin-bottom:4px}
+.pin-sub{font-size:0.85rem;color:var(--muted);margin-bottom:24px}
+.pin-dots{display:flex;justify-content:center;gap:14px;margin-bottom:20px}
+.pin-dot{width:16px;height:16px;border-radius:50%;background:var(--border);transition:background .15s}
+.pin-dot.filled{background:var(--pink)}
+.pin-pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:240px;margin:0 auto}
+.pin-key{background:var(--bg);border:1.5px solid var(--border);border-radius:14px;padding:16px;font-size:1.3rem;font-weight:600;cursor:pointer;transition:all .15s;user-select:none}
+.pin-key:active{background:var(--pink);color:#fff;border-color:var(--pink);transform:scale(.95)}
+.pin-key.del{font-size:1rem}
+.pin-err{color:var(--error);font-size:0.84rem;margin-top:12px;min-height:20px}
+
+/* ── TICKET VIEW ── */
+#ticket-view{display:none;min-height:100vh;background:linear-gradient(135deg,#fce4ec,#f3e5f5);align-items:center;justify-content:center;padding:24px}
+.ticket-card{background:#fff;border-radius:24px;padding:32px 24px;width:100%;max-width:340px;text-align:center;box-shadow:0 8px 32px rgba(194,23,91,.15)}
+.ticket-event{font-size:1.2rem;font-weight:800;color:var(--pink);margin-bottom:2px}
+.ticket-sub{font-size:0.8rem;color:var(--muted);margin-bottom:20px}
+#ticket-qr{display:inline-block;padding:12px;background:#fff;border-radius:12px;border:2px solid var(--border)}
+.ticket-name{font-size:1.1rem;font-weight:700;margin-top:16px;margin-bottom:4px}
+.ticket-id{font-family:monospace;font-size:0.75rem;color:var(--muted);background:#f5f0f5;padding:4px 10px;border-radius:6px;display:inline-block;margin-bottom:12px}
+.ticket-hint{font-size:0.78rem;color:var(--muted)}
+
+/* ── MAIN APP ── */
+#app{display:none;padding-bottom:80px}
+.header{background:linear-gradient(135deg,var(--pink),#9c1348);color:#fff;padding:16px 20px 14px}
+.header h1{font-size:1.1rem;font-weight:800;letter-spacing:-.3px}
+.header p{font-size:0.78rem;opacity:.85;margin-top:2px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:14px 16px 0}
+.stat{background:var(--surface);border-radius:12px;padding:12px;text-align:center;border:1.5px solid var(--border)}
+.stat-n{font-size:1.6rem;font-weight:800;color:var(--pink);line-height:1}
+.stat-l{font-size:0.7rem;color:var(--muted);margin-top:3px;text-transform:uppercase;letter-spacing:.4px}
+.nav{display:flex;overflow-x:auto;gap:0;background:var(--surface);border-bottom:2px solid var(--border);padding:0 4px;position:sticky;top:0;z-index:10}
+.nav::-webkit-scrollbar{display:none}
+.nav-btn{flex:0 0 auto;padding:12px 14px;font-size:0.78rem;font-weight:600;color:var(--muted);border:none;background:none;cursor:pointer;border-bottom:2.5px solid transparent;margin-bottom:-2px;white-space:nowrap;transition:all .15s}
+.nav-btn.active{color:var(--pink);border-bottom-color:var(--pink)}
+.tab{display:none;padding:14px 14px 0}
+.tab.active{display:block}
+.card{background:var(--surface);border-radius:16px;padding:16px;margin-bottom:12px;border:1.5px solid var(--border)}
+.card-title{font-size:0.9rem;font-weight:700;margin-bottom:12px;color:var(--text)}
+
+/* ── BUTTONS ── */
+.btn{display:inline-flex;align-items:center;gap:6px;padding:11px 20px;border-radius:12px;font-size:0.88rem;font-weight:600;cursor:pointer;border:none;transition:all .15s;text-decoration:none;color:#fff}
+.btn:active{transform:scale(.97)}
+.btn-pink{background:var(--pink)}.btn-pink:hover{background:var(--pink-dark)}
+.btn-teal{background:var(--teal)}.btn-teal:hover{background:#00695c}
+.btn-outline{background:transparent;color:var(--text);border:1.5px solid var(--border)}.btn-outline:hover{background:var(--bg)}
+.btn-sm{padding:8px 14px;font-size:0.8rem;border-radius:10px}
+.btn-xs{padding:5px 10px;font-size:0.74rem;border-radius:8px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+
+/* ── FORM INPUTS ── */
+.search-box{width:100%;padding:11px 14px;border:1.5px solid var(--border);border-radius:12px;font-size:0.9rem;background:var(--bg);color:var(--text);outline:none;margin-bottom:10px}
+.search-box:focus{border-color:var(--pink);background:#fff}
+label.field{display:block;font-size:0.78rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin-bottom:5px;margin-top:12px}
+label.field:first-child{margin-top:0}
+
+/* ── ALERTS ── */
+.alert{display:none;padding:10px 14px;border-radius:10px;font-size:0.84rem;margin-bottom:10px}
+.alert.show{display:block}
+.alert.success{background:#e8f5e9;color:#1b5e20;border:1px solid #a5d6a7}
+.alert.error{background:#ffebee;color:#b71c1c;border:1px solid #ef9a9a}
+.alert.warn{background:#fff8e1;color:#e65100;border:1px solid #ffcc02}
+.alert.info{background:#e3f2fd;color:#0d47a1;border:1px solid #90caf9}
+
+/* ── UPLOAD ── */
+.upload-zone{border:2.5px dashed var(--border);border-radius:14px;padding:28px 20px;text-align:center;cursor:pointer;transition:all .2s;margin-bottom:12px}
+.upload-zone:hover,.upload-zone.drag{border-color:var(--pink);background:#fce4ec22}
+.upload-zone .icon{font-size:2.4rem;margin-bottom:8px}
+.upload-zone h3{font-size:1rem;font-weight:700;margin-bottom:4px}
+.upload-zone p{font-size:0.8rem;color:var(--muted)}
+.preview-wrap{overflow-x:auto;border-radius:10px;border:1.5px solid var(--border);max-height:240px;overflow-y:auto;margin-bottom:12px}
+.preview-wrap table{width:100%;border-collapse:collapse;font-size:0.82rem}
+.preview-wrap th{background:var(--bg);padding:8px 10px;text-align:left;font-weight:700;position:sticky;top:0}
+.preview-wrap td{padding:7px 10px;border-top:1px solid var(--border)}
+.row-err{background:#fff5f5}
+.row-num{color:var(--muted);width:36px}
+
+/* ── QR GRID ── */
+.qr-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
+.qr-card{background:var(--surface);border:1.5px solid var(--border);border-radius:14px;padding:14px;text-align:center}
+.qr-card .name{font-weight:700;font-size:0.85rem;margin-bottom:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qr-card .phone{font-size:0.74rem;color:var(--muted);margin-bottom:8px}
+.qr-card-actions{display:flex;gap:5px;justify-content:center;margin-top:8px;flex-wrap:wrap}
+
+/* ── BADGE ── */
+.badge{display:inline-block;padding:3px 8px;border-radius:20px;font-size:0.7rem;font-weight:600}
+.badge-present{background:#e8f5e9;color:#1b5e20}
+.badge-absent{background:#fce4ec;color:#880e4f}
+
+/* ── SCAN ── */
+#cam-wrap{position:relative;background:#000;border-radius:16px;overflow:hidden;aspect-ratio:4/3;margin-bottom:12px}
+#scan-video{width:100%;height:100%;object-fit:cover}
+.scan-aim{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.scan-aim-box{width:60%;aspect-ratio:1;border:3px solid rgba(255,255,255,.75);border-radius:14px;box-shadow:0 0 0 2000px rgba(0,0,0,.35)}
+.scan-status{font-size:0.85rem;color:var(--muted);min-height:22px}
+.scan-result{display:none;padding:14px;border-radius:12px;text-align:center;margin-top:10px}
+.scan-result.success{background:#e8f5e9;border:1.5px solid #a5d6a7}
+.scan-result.dup{background:#fff8e1;border:1.5px solid #ffcc02}
+.scan-result.error{background:#ffebee;border:1.5px solid #ef9a9a}
+.scan-result h3{font-size:1.4rem;margin-bottom:4px}
+.scan-result p{font-size:0.9rem;font-weight:600}
+.scan-result p.msg{font-size:0.8rem;color:var(--muted);font-weight:400;margin-top:2px}
+
+/* ── LOG ── */
+.log-item{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)}
+.log-item:last-child{border-bottom:none}
+.avatar{width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,var(--pink),#9c1348);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:0.78rem;flex-shrink:0}
+
+/* ── MISC ── */
+.empty{text-align:center;padding:32px 20px;color:var(--muted)}
+.empty .ei{font-size:2.5rem;margin-bottom:8px}
+.loading{text-align:center;padding:24px;color:var(--muted);display:flex;align-items:center;justify-content:center;gap:8px}
+.spinner{width:18px;height:18px;border:2.5px solid var(--border);border-top-color:var(--pink);border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.name-result-row{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--bg);border-radius:10px;margin-bottom:6px;cursor:pointer;border:1.5px solid var(--border);transition:border-color .15s}
+.name-result-row:active{border-color:var(--pink)}
+.name-result-row.present{border-color:#a5d6a7;cursor:default}
+input[type=file]{display:none}
+</style>
+</head>
+<body>
+
+<!-- ══════════════ PIN SCREEN ══════════════ -->
+<div id="pin-screen">
+  <div class="pin-card">
+    <div class="pin-logo">🌸</div>
+    <div class="pin-title">Mega Antenatal Event</div>
+    <div class="pin-sub">Enter staff PIN to continue</div>
+    <div class="pin-dots">
+      <div class="pin-dot" id="pd0"></div>
+      <div class="pin-dot" id="pd1"></div>
+      <div class="pin-dot" id="pd2"></div>
+      <div class="pin-dot" id="pd3"></div>
+    </div>
+    <div class="pin-pad">
+      <button class="pin-key" onclick="pinKey('1')">1</button>
+      <button class="pin-key" onclick="pinKey('2')">2</button>
+      <button class="pin-key" onclick="pinKey('3')">3</button>
+      <button class="pin-key" onclick="pinKey('4')">4</button>
+      <button class="pin-key" onclick="pinKey('5')">5</button>
+      <button class="pin-key" onclick="pinKey('6')">6</button>
+      <button class="pin-key" onclick="pinKey('7')">7</button>
+      <button class="pin-key" onclick="pinKey('8')">8</button>
+      <button class="pin-key" onclick="pinKey('9')">9</button>
+      <button class="pin-key del" onclick="pinKey('del')">⌫</button>
+      <button class="pin-key" onclick="pinKey('0')">0</button>
+      <button class="pin-key" onclick="pinKey('ok')">OK</button>
+    </div>
+    <div class="pin-err" id="pin-err"></div>
+  </div>
+</div>
+
+<!-- ══════════════ TICKET VIEW (attendees) ══════════════ -->
+<div id="ticket-view">
+  <div class="ticket-card">
+    <div style="font-size:1.6rem;margin-bottom:4px">🌸</div>
+    <div class="ticket-event">Your Event Ticket</div>
+    <div class="ticket-sub">Mega Antenatal Event</div>
+    <div id="ticket-qr"></div>
+    <div class="ticket-name" id="ticket-name"></div>
+    <div class="ticket-id" id="ticket-id"></div>
+    <div class="ticket-hint">Show this QR code at the entrance to check in</div>
+  </div>
+</div>
+
+<!-- ══════════════ MAIN APP ══════════════ -->
+<div id="app">
+  <div class="header">
+    <h1>🌸 Mega Antenatal Event</h1>
+    <p>Attendance Management</p>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><div class="stat-n" id="s-reg">0</div><div class="stat-l">Registered</div></div>
+    <div class="stat"><div class="stat-n" id="s-pres">0</div><div class="stat-l">Present</div></div>
+    <div class="stat"><div class="stat-n" id="s-rate">0%</div><div class="stat-l">Rate</div></div>
+  </div>
+
+  <nav class="nav">
+    <button class="nav-btn active" id="nb-upload" onclick="go('upload')">📤 Upload</button>
+    <button class="nav-btn" id="nb-qrcodes" onclick="go('qrcodes')">🎫 QR Codes</button>
+    <button class="nav-btn" id="nb-addone" onclick="go('addone')">➕ Add One</button>
+    <button class="nav-btn" id="nb-scan" onclick="go('scan')">📷 Scan</button>
+    <button class="nav-btn" id="nb-log" onclick="go('log')">📋 Log</button>
+  </nav>
+
+  <!-- UPLOAD TAB -->
+  <div class="tab active" id="tab-upload">
+    <div class="card">
+      <div class="card-title">📤 Bulk Upload Attendees via CSV</div>
+      <div id="up-alert" class="alert"></div>
+      <div class="upload-zone" id="drop-zone" onclick="document.getElementById('csv-file-input').click()"
+           ondragover="ev(event,'drag')" ondragleave="ev(event,'')" ondrop="onDrop(event)">
+        <div class="icon">📄</div>
+        <h3>Drop your CSV here</h3>
+        <p>or tap to browse · .csv files only</p>
+        <p style="margin-top:6px;font-size:0.76rem">Two columns: <strong>name</strong> and <strong>phone</strong></p>
+      </div>
+      <input type="file" id="csv-file-input" accept=".csv,text/csv" onchange="onFile(this)">
+      <button class="btn btn-sm btn-outline" onclick="dlTemplate()">⬇️ Download Template</button>
+    </div>
+    <div class="card" id="preview-card" style="display:none">
+      <div class="card-title">👁️ Preview — <span id="preview-count"></span></div>
+      <div id="preview-errors"></div>
+      <div class="preview-wrap">
+        <table>
+          <thead><tr><th>#</th><th>Name</th><th>Phone</th></tr></thead>
+          <tbody id="preview-body"></tbody>
+        </table>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-pink" id="import-btn" onclick="doImport()">✅ Import &amp; Generate QR Codes</button>
+        <button class="btn btn-sm btn-outline" onclick="clearUpload()">✕ Clear</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- QR CODES TAB -->
+  <div class="tab" id="tab-qrcodes">
+    <div class="card">
+      <div class="card-title">🎫 Attendee QR Codes</div>
+      <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
+        <button class="btn btn-sm btn-outline" onclick="loadQRs()">🔄 Refresh</button>
+        <button class="btn btn-sm btn-outline" onclick="exportCSV()">⬇️ Export List</button>
+      </div>
+      <input class="search-box" placeholder="Search name or phone…" oninput="filterQRs(this.value)">
+      <div id="qr-grid-wrap"><div class="loading"><div class="spinner"></div>Loading…</div></div>
+    </div>
+  </div>
+
+  <!-- ADD ONE TAB -->
+  <div class="tab" id="tab-addone">
+    <div class="card">
+      <div class="card-title">➕ Register Single Attendee</div>
+      <div id="ao-alert" class="alert"></div>
+      <label class="field">Full Name *</label>
+      <input class="search-box" id="ao-name" placeholder="e.g. Amara Osei" autocomplete="off">
+      <label class="field">Phone Number</label>
+      <input class="search-box" id="ao-phone" placeholder="e.g. +601234567890" type="tel" autocomplete="off">
+      <button class="btn btn-pink" id="ao-btn" onclick="addOne()">Generate QR Code</button>
+    </div>
+    <div class="card" id="ao-result" style="display:none">
+      <div class="card-title">🎫 QR Code Ready</div>
+      <div style="text-align:center;padding:8px 0">
+        <div style="font-weight:700;font-size:1.1rem;margin-bottom:2px" id="ao-rname"></div>
+        <div style="font-size:0.82rem;color:var(--muted);margin-bottom:12px" id="ao-rphone"></div>
+        <div style="display:inline-block;padding:10px;background:#fff;border-radius:10px;border:1.5px solid var(--border)" id="ao-qr"></div>
+        <div style="display:block;margin-top:8px;font-family:monospace;font-size:0.72rem;color:var(--muted);background:#f5f0f5;padding:4px 10px;border-radius:6px" id="ao-rid"></div>
+        <div style="margin-top:12px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+          <a id="ao-wa" class="btn btn-teal btn-sm" href="#" target="_blank" style="text-decoration:none">💬 WhatsApp</a>
+          <button class="btn btn-sm btn-outline" onclick="clearAddOne()">➕ Add Another</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SCAN TAB -->
+  <div class="tab" id="tab-scan">
+    <div class="card">
+      <div class="card-title">📷 QR Scanner</div>
+      <div id="cam-wrap" style="display:none">
+        <video id="scan-video" autoplay playsinline muted></video>
+        <div class="scan-aim"><div class="scan-aim-box"></div></div>
+      </div>
+      <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap" id="cam-btns">
+        <button class="btn btn-pink" id="btn-start-cam" onclick="startCamera()">📷 Start Camera</button>
+        <button class="btn btn-sm btn-outline" id="btn-stop-cam" onclick="stopCamera()" style="display:none">Stop</button>
+      </div>
+      <!-- photo fallback -->
+      <div id="cam-fallback" style="display:none">
+        <p style="font-size:0.82rem;color:var(--muted);margin-bottom:8px">Camera unavailable — take a photo instead:</p>
+        <label class="btn btn-outline btn-sm" style="cursor:pointer">
+          📸 Take Photo
+          <input type="file" accept="image/*" capture="environment" onchange="onScanFile(this)">
+        </label>
+      </div>
+      <div class="scan-status" id="scan-status"></div>
+      <div class="scan-result" id="scan-result">
+        <h3 id="sr-icon"></h3>
+        <p id="sr-name"></p>
+        <p class="msg" id="sr-msg"></p>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">🔍 Search by Name</div>
+      <input class="search-box" id="name-search" placeholder="Type attendee name…" oninput="searchCI(this.value)" autocomplete="off">
+      <div id="name-results"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">⌨️ Enter ID Manually</div>
+      <input class="search-box" id="manual-id" placeholder="e.g. ATT-MWXTIKH0-MGFB">
+      <button class="btn btn-pink btn-sm" onclick="manualCI()">Check In</button>
+    </div>
+  </div>
+
+  <!-- LOG TAB -->
+  <div class="tab" id="tab-log">
+    <div class="card">
+      <div class="card-title">📋 Attendance Log</div>
+      <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
+        <button class="btn btn-sm btn-outline" onclick="loadLog()">🔄 Refresh</button>
+        <button class="btn btn-sm btn-outline" onclick="exportLogCSV()">⬇️ Export Log</button>
+      </div>
+      <div id="log-list"><div class="loading"><div class="spinner"></div>Loading…</div></div>
+    </div>
+  </div>
+</div><!-- #app -->
+
+<canvas id="scan-canvas" style="display:none"></canvas>
+
+<script>
+// ═══════════════════════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════════════════════
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+
+let allAttendees = [], allAttendance = [], parsedRows = [];
+let _scanStream = null, _scanRaf = null, _scanCooldown = false;
+
+const uid  = () => 'ATT-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).slice(2,6).toUpperCase();
+const ini  = n => n.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase() || '?';
+const esc  = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const fmt  = ts => { if(!ts) return ''; const d=new Date(ts); return d.toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}); };
+
+function showAlert(id, type, msg) {
+  const el = document.getElementById(id);
+  el.className = 'alert show ' + type;
+  el.textContent = msg;
+  if (type === 'success') setTimeout(() => { el.className = 'alert'; }, 5000);
+}
+
+function updateStats() {
+  document.getElementById('s-reg').textContent = allAttendees.length;
+  const p = new Set(allAttendance.map(a => a.attendeeId)).size;
+  document.getElementById('s-pres').textContent = p;
+  document.getElementById('s-rate').textContent = (allAttendees.length ? Math.round(p / allAttendees.length * 100) : 0) + '%';
+}
+
+// ═══════════════════════════════════════════════════════════
+//  HASH ROUTING — runs before PIN screen
+// ═══════════════════════════════════════════════════════════
+(async function handleHash() {
+  const raw = location.hash.slice(1);
+  if (!raw) return;
+
+  // Check-in URL scanned by staff with native camera
+  if (raw.startsWith('C/')) {
+    const id = raw.slice(2);
+    // Check if PIN already entered this session
+    if (sessionStorage.getItem('staff') === '1') {
+      showApp();
+      go('scan');
+      await checkIn(id);
+    } else {
+      // Show PIN screen, then auto check-in after PIN entry
+      window._pendingCI = id;
+    }
+    return;
+  }
+
+  // Attendee ticket view
+  if (raw.startsWith('ATT-')) {
+    const commaIdx = raw.indexOf(',');
+    const id   = commaIdx > -1 ? raw.slice(0, commaIdx) : raw;
+    const name = commaIdx > -1 ? decodeURIComponent(raw.slice(commaIdx + 1)) : '';
+    showTicket(id, name);
+  }
+})();
+
+function showTicket(id, name) {
+  document.getElementById('pin-screen').style.display = 'none';
+  document.getElementById('ticket-view').style.display = 'flex';
+  document.getElementById('ticket-name').textContent = name || 'Attendee';
+  document.getElementById('ticket-id').textContent = id;
+  new QRCode(document.getElementById('ticket-qr'), {
+    text: APP_URL + '#C/' + id,
+    width: 220, height: 220,
+    colorDark: '#000000', colorLight: '#ffffff',
+    correctLevel: QRCode.CorrectLevel.H
+  });
+}
+
+// ═══════════════════════════════════════════════════════════
+//  PIN
+// ═══════════════════════════════════════════════════════════
+let _pin = '';
+
+// If already authenticated this session, skip PIN
+if (sessionStorage.getItem('staff') === '1' && !document.getElementById('ticket-view').style.display.includes('flex')) {
+  showApp();
+}
+
+function pinKey(k) {
+  const err = document.getElementById('pin-err');
+  if (k === 'del') { _pin = _pin.slice(0,-1); }
+  else if (k === 'ok') { checkPin(); return; }
+  else if (_pin.length < 4) { _pin += k; }
+  if (_pin.length === 4) { checkPin(); return; }
+  updateDots();
+  err.textContent = '';
+}
+
+function updateDots() {
+  for (let i = 0; i < 4; i++) {
+    document.getElementById('pd' + i).classList.toggle('filled', i < _pin.length);
+  }
+}
+
+function checkPin() {
+  if (_pin === STAFF_PIN) {
+    sessionStorage.setItem('staff', '1');
+    if (window._pendingCI) {
+      showApp();
+      go('scan');
+      checkIn(window._pendingCI).then(() => { window._pendingCI = null; });
+    } else {
+      showApp();
+    }
+  } else {
+    document.getElementById('pin-err').textContent = 'Incorrect PIN. Try again.';
+    _pin = '';
+    updateDots();
+  }
+}
+
+async function showApp() {
+  document.getElementById('pin-screen').style.display = 'none';
+  document.getElementById('app').style.display = 'block';
+  // Load data
+  try {
+    const [aS, lS] = await Promise.all([
+      db.collection('attendees').get(),
+      db.collection('attendance').get()
+    ]);
+    allAttendees  = aS.docs.map(d => d.data());
+    allAttendance = lS.docs.map(d => d.data());
+    updateStats();
+  } catch(e) {}
+}
+
+// ═══════════════════════════════════════════════════════════
+//  NAV
+// ═══════════════════════════════════════════════════════════
+function go(name) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+  document.getElementById('nb-' + name).classList.add('active');
+  if (name === 'qrcodes') loadQRs();
+  if (name === 'log') loadLog();
+  if (name === 'scan') startCamera();
+}
+
+// ═══════════════════════════════════════════════════════════
+//  CSV UPLOAD
+// ═══════════════════════════════════════════════════════════
+function parseCSV(text) {
+  const lines = text.split(/\r?\n/).filter(l => l.trim());
+  if (!lines.length) return [];
+  const hasHeader = lines[0].toLowerCase().includes('name') || lines[0].toLowerCase().includes('phone');
+  return (hasHeader ? lines.slice(1) : lines).map((line, i) => {
+    const cols = []; let cur = '', inQ = false;
+    for (const ch of line + ',') {
+      if (ch === '"') { inQ = !inQ; }
+      else if (ch === ',' && !inQ) { cols.push(cur.trim()); cur = ''; }
+      else cur += ch;
+    }
+    const name  = (cols[0]||'').replace(/^["']|["']$/g,'').trim();
+    const phone = (cols[1]||'').replace(/^["']|["']$/g,'').trim();
+    const err   = !name ? 'Missing name' : (!phone ? 'Missing phone' : '');
+    return { row: i+1, name, phone, err };
+  }).filter(r => r.name || r.phone);
+}
+
+window.ev     = (e,cls) => { e.preventDefault(); document.getElementById('drop-zone').className = 'upload-zone' + (cls ? ' ' + cls : ''); };
+window.onDrop = e => { e.preventDefault(); document.getElementById('drop-zone').className = 'upload-zone'; const f = e.dataTransfer.files[0]; if(f) handleFile(f); };
+window.onFile = inp => { if(inp.files[0]) handleFile(inp.files[0]); };
+
+function handleFile(file) {
+  if (!file.name.match(/\.csv$/i) && file.type !== 'text/csv') { showAlert('up-alert','error','Please upload a .csv file.'); return; }
+  const r = new FileReader();
+  r.onload = e => { parsedRows = parseCSV(e.target.result); showPreview(); };
+  r.readAsText(file);
+}
+
+function showPreview() {
+  if (!parsedRows.length) { showAlert('up-alert','error','No rows found.'); return; }
+  const errors = parsedRows.filter(r => r.err);
+  const valid  = parsedRows.filter(r => !r.err);
+  document.getElementById('preview-count').textContent = valid.length + ' valid row' + (valid.length !== 1 ? 's' : '') + (errors.length ? ', ' + errors.length + ' with errors' : '');
+  document.getElementById('preview-errors').innerHTML = errors.length ? `<div class="alert show warn">⚠️ ${errors.length} row(s) have errors and will be skipped.</div>` : '';
+  document.getElementById('preview-body').innerHTML = parsedRows.map(r =>
+    `<tr class="${r.err?'row-err':''}"><td class="row-num">${r.row}</td><td>${esc(r.name)}${r.err?` <span style="color:var(--error);font-size:0.72rem">(${esc(r.err)})</span>`:''}</td><td>${esc(r.phone)}</td></tr>`
+  ).join('');
+  document.getElementById('preview-card').style.display = 'block';
+  document.getElementById('import-btn').disabled = !valid.length;
+}
+
+window.clearUpload = () => {
+  parsedRows = [];
+  document.getElementById('preview-card').style.display = 'none';
+  document.getElementById('csv-file-input').value = '';
+  document.getElementById('up-alert').className = 'alert';
+};
+
+window.doImport = async () => {
+  const valid = parsedRows.filter(r => !r.err);
+  if (!valid.length) return;
+  const btn = document.getElementById('import-btn');
+  btn.disabled = true; btn.textContent = '⏳ Importing…';
+  let ok = 0, fail = 0;
+  for (const row of valid) {
+    const id  = uid();
+    const rec = { id, name: row.name, phone: row.phone, registeredAt: Date.now() };
+    try { await db.doc('attendees/' + id).set(rec); allAttendees.push(rec); ok++; }
+    catch { fail++; }
+  }
+  updateStats();
+  btn.disabled = false; btn.textContent = '✅ Import & Generate QR Codes';
+  if (fail) showAlert('up-alert','warn', `Imported ${ok}, failed ${fail}.`);
+  else       showAlert('up-alert','success', `✓ ${ok} attendees imported! Go to QR Codes tab.`);
+  clearUpload();
+  go('qrcodes');
+};
+
+window.dlTemplate = () => {
+  const csv = 'name,phone\nAmara Osei,+601234567890\nFatima Ali,+601987654321\n';
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([csv], {type:'text/csv'})), download: 'template.csv' });
+  a.click();
+};
+
+// ═══════════════════════════════════════════════════════════
+//  QR GRID
+// ═══════════════════════════════════════════════════════════
+window.loadQRs = async () => {
+  const wrap = document.getElementById('qr-grid-wrap');
+  wrap.innerHTML = '<div class="loading"><div class="spinner"></div>Loading…</div>';
+  try {
+    const [aS, lS] = await Promise.all([
+      db.collection('attendees').orderBy('registeredAt','asc').get(),
+      db.collection('attendance').get()
+    ]);
+    allAttendees  = aS.docs.map(d => d.data());
+    allAttendance = lS.docs.map(d => d.data());
+    updateStats();
+    renderGrid(allAttendees);
+  } catch(e) { wrap.innerHTML = `<div class="empty"><div class="ei">⚠️</div><p>${esc(e.message)}</p></div>`; }
+};
+
+function renderGrid(list) {
+  const presSet = new Set(allAttendance.map(a => a.attendeeId));
+  const wrap = document.getElementById('qr-grid-wrap');
+  if (!list.length) { wrap.innerHTML = '<div class="empty"><div class="ei">🎫</div><p>No attendees yet.</p></div>'; return; }
+  wrap.innerHTML = '<div class="qr-grid" id="qr-grid"></div>';
+  const grid = document.getElementById('qr-grid');
+  list.forEach(a => {
+    const qrId = 'qr-' + a.id.replace(/[^a-zA-Z0-9]/g,'-');
+    const present = presSet.has(a.id);
+    const card = document.createElement('div'); card.className = 'qr-card';
+    const nameEl = document.createElement('div'); nameEl.className = 'name'; nameEl.title = a.name||''; nameEl.textContent = a.name||'';
+    const phoneEl = document.createElement('div'); phoneEl.className = 'phone'; phoneEl.textContent = a.phone||'';
+    const qrWrap = document.createElement('div'); qrWrap.id = qrId; qrWrap.style.margin = '8px 0';
+    const badge = document.createElement('div'); badge.style.marginBottom = '8px';
+    badge.innerHTML = `<span class="badge ${present?'badge-present':'badge-absent'}">${present?'✓ Present':'Not checked in'}</span>`;
+    const actions = document.createElement('div'); actions.className = 'qr-card-actions';
+    if (a.phone) {
+      let p = String(a.phone).replace(/[\s\-()]/g,'');
+      if (p.startsWith('+')) p = p.slice(1); else if (p.startsWith('0')) p = '60' + p.slice(1);
+      const ticketLink = APP_URL + '#' + a.id + ',' + encodeURIComponent(a.name||'');
+      const msg = encodeURIComponent('Hi ' + a.name + '! 🌸\n\nYou\'re registered for the Mega Antenatal Event! 🎊\n\nTap this link to view your personal QR code — show it at the entrance to check in:\n' + ticketLink);
+      const waA = Object.assign(document.createElement('a'), { className:'btn btn-xs btn-teal', textContent:'💬 WA', href:'https://wa.me/'+p+'?text='+msg, target:'_blank' });
+      waA.style.textDecoration = 'none';
+      actions.appendChild(waA);
+    }
+    card.append(nameEl, phoneEl, qrWrap, badge, actions);
+    grid.appendChild(card);
+    setTimeout(() => {
+      new QRCode(document.getElementById(qrId), {
+        text: APP_URL + '#C/' + a.id,
+        width: 120, height: 120,
+        colorDark: '#000000', colorLight: '#ffffff',
+        correctLevel: QRCode.CorrectLevel.H
+      });
+    }, 0);
+  });
+}
+
+window.filterQRs = q => {
+  q = q.toLowerCase();
+  renderGrid(allAttendees.filter(a => (a.name||'').toLowerCase().includes(q) || (a.phone||'').includes(q)));
+};
+
+window.exportCSV = () => {
+  const rows = [['ID','Name','Phone','Registered At']];
+  allAttendees.forEach(a => rows.push([a.id, a.name, a.phone||'', fmt(a.registeredAt)]));
+  dlCSV(rows, 'attendees.csv');
+};
+
+// ═══════════════════════════════════════════════════════════
+//  ADD ONE
+// ═══════════════════════════════════════════════════════════
+window.addOne = async () => {
+  const name  = document.getElementById('ao-name').value.trim();
+  const phone = document.getElementById('ao-phone').value.trim();
+  if (!name) { showAlert('ao-alert','error','Please enter a full name.'); return; }
+  const btn = document.getElementById('ao-btn');
+  btn.disabled = true; btn.textContent = 'Saving…';
+  const id  = uid();
+  const rec = { id, name, phone, registeredAt: Date.now() };
+  try {
+    await db.doc('attendees/' + id).set(rec);
+    allAttendees.push(rec); updateStats();
+    document.getElementById('ao-rname').textContent = name;
+    document.getElementById('ao-rphone').textContent = phone || 'No phone';
+    document.getElementById('ao-rid').textContent = id;
+    document.getElementById('ao-result').style.display = 'block';
+    document.getElementById('ao-qr').innerHTML = '';
+    new QRCode(document.getElementById('ao-qr'), {
+      text: APP_URL + '#C/' + id,
+      width: 180, height: 180,
+      colorDark: '#000000', colorLight: '#ffffff',
+      correctLevel: QRCode.CorrectLevel.H
+    });
+    if (phone) {
+      let p = String(phone).replace(/[\s\-()]/g,'');
+      if (p.startsWith('+')) p = p.slice(1); else if (p.startsWith('0')) p = '60' + p.slice(1);
+      const ticketLink = APP_URL + '#' + id + ',' + encodeURIComponent(name);
+      const msg = encodeURIComponent('Hi ' + name + '! 🌸\n\nYou\'re registered for the Mega Antenatal Event! 🎊\n\nTap this link to view your personal QR code — show it at the entrance to check in:\n' + ticketLink);
+      const waBtn = document.getElementById('ao-wa');
+      waBtn.href = 'https://wa.me/' + p + '?text=' + msg;
+      waBtn.style.display = '';
+    } else {
+      document.getElementById('ao-wa').style.display = 'none';
+    }
+    showAlert('ao-alert','success','✓ Registered! QR code is ready.');
+  } catch(e) { showAlert('ao-alert','error','Could not save: ' + e.message); }
+  btn.disabled = false; btn.textContent = 'Generate QR Code';
+};
+
+window.clearAddOne = () => {
+  document.getElementById('ao-name').value = '';
+  document.getElementById('ao-phone').value = '';
+  document.getElementById('ao-result').style.display = 'none';
+  document.getElementById('ao-alert').className = 'alert';
+};
+
+// ═══════════════════════════════════════════════════════════
+//  CAMERA SCANNER
+// ═══════════════════════════════════════════════════════════
+window.startCamera = async () => {
+  const st   = document.getElementById('scan-status');
+  const v    = document.getElementById('scan-video');
+  const wrap = document.getElementById('cam-wrap');
+  st.textContent = 'Starting camera…';
+  try {
+    _scanStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false
+    });
+    v.srcObject = _scanStream;
+    await v.play();
+    wrap.style.display = 'block';
+    document.getElementById('btn-start-cam').style.display = 'none';
+    document.getElementById('btn-stop-cam').style.display  = 'inline-flex';
+    document.getElementById('cam-fallback').style.display  = 'none';
+    st.textContent = 'Point camera at QR code…';
+    _scanLoop();
+  } catch(e) {
+    st.textContent = '';
+    document.getElementById('cam-fallback').style.display = 'block';
+  }
+};
+
+window.stopCamera = () => {
+  if (_scanStream) { _scanStream.getTracks().forEach(t => t.stop()); _scanStream = null; }
+  if (_scanRaf)    { cancelAnimationFrame(_scanRaf); _scanRaf = null; }
+  document.getElementById('cam-wrap').style.display      = 'none';
+  document.getElementById('btn-start-cam').style.display = 'inline-flex';
+  document.getElementById('btn-stop-cam').style.display  = 'none';
+  document.getElementById('scan-status').textContent = '';
+};
+
+function _scanLoop() {
+  if (!_scanStream) return;
+  const v = document.getElementById('scan-video');
+  if (v.readyState >= 2 && !_scanCooldown) {
+    const c = document.getElementById('scan-canvas');
+    c.width = v.videoWidth; c.height = v.videoHeight;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(v, 0, 0);
+    // BarcodeDetector (Android Chrome — fastest)
+    if (typeof BarcodeDetector !== 'undefined') {
+      new BarcodeDetector({ formats: ['qr_code'] }).detect(c).then(results => {
+        if (results.length && !_scanCooldown) {
+          _scanCooldown = true;
+          stopCamera();
+          checkIn(results[0].rawValue).then(() => setTimeout(() => { _scanCooldown = false; }, 2500));
+        }
+      }).catch(() => {});
+    }
+    // jsQR fallback
+    if (typeof jsQR !== 'undefined') {
+      const d    = ctx.getImageData(0, 0, c.width, c.height);
+      const code = jsQR(d.data, d.width, d.height, { inversionAttempts: 'dontInvert' });
+      if (code && !_scanCooldown) {
+        _scanCooldown = true;
+        stopCamera();
+        checkIn(code.data).then(() => setTimeout(() => { _scanCooldown = false; }, 2500));
+        return;
+      }
+    }
+  }
+  _scanRaf = requestAnimationFrame(_scanLoop);
+}
+
+// Photo fallback (EXIF-corrected)
+window.onScanFile = async input => {
+  const file = input.files[0]; if (!file) return;
+  const st = document.getElementById('scan-status');
+  st.textContent = 'Scanning…';
+  document.getElementById('scan-result').style.display = 'none';
+  input.value = '';
+  try {
+    const canvas = await orientedCanvas(file);
+    if (typeof BarcodeDetector !== 'undefined') {
+      try {
+        const results = await new BarcodeDetector({ formats: ['qr_code'] }).detect(canvas);
+        if (results.length) { st.textContent = ''; await checkIn(results[0].rawValue); return; }
+      } catch(e) {}
+    }
+    if (typeof jsQR !== 'undefined') {
+      const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      const code = jsQR(data.data, data.width, data.height, { inversionAttempts: 'attemptBoth' });
+      if (code) { st.textContent = ''; await checkIn(code.data); return; }
+    }
+    st.textContent = '⚠️ No QR code detected. Try closer with good lighting.';
+  } catch(e) { st.textContent = '⚠️ Error: ' + e.message; }
+};
+
+async function orientedCanvas(file) {
+  let orient = 1;
+  try {
+    const ab = await file.slice(0, 65536).arrayBuffer();
+    const dv = new DataView(ab);
+    if (dv.getUint16(0) === 0xFFD8) {
+      let off = 2;
+      while (off < dv.byteLength - 4) {
+        const marker = dv.getUint16(off), len = dv.getUint16(off+2);
+        if (marker === 0xFFE1 && dv.getUint32(off+4) === 0x45786966) {
+          const t = off+10, le = dv.getUint16(t) === 0x4949;
+          const ifd = t + dv.getUint32(t+4, le), tags = dv.getUint16(ifd, le);
+          for (let i = 0; i < tags; i++) {
+            if (dv.getUint16(ifd+2+i*12, le) === 0x0112) { orient = dv.getUint16(ifd+2+i*12+8, le); break; }
+          }
+          break;
+        }
+        off += 2 + len;
+      }
+    }
+  } catch(e) {}
+  const bmp = await createImageBitmap(file);
+  const swap = orient >= 5;
+  const c = document.createElement('canvas');
+  c.width = swap ? bmp.height : bmp.width; c.height = swap ? bmp.width : bmp.height;
+  const ctx = c.getContext('2d'); ctx.save();
+  switch(orient) {
+    case 2: ctx.transform(-1,0,0,1,c.width,0); break;
+    case 3: ctx.transform(-1,0,0,-1,c.width,c.height); break;
+    case 4: ctx.transform(1,0,0,-1,0,c.height); break;
+    case 5: ctx.transform(0,1,1,0,0,0); break;
+    case 6: ctx.transform(0,1,-1,0,c.height,0); break;
+    case 7: ctx.transform(0,-1,-1,0,c.height,c.width); break;
+    case 8: ctx.transform(0,-1,1,0,0,c.width); break;
+  }
+  ctx.drawImage(bmp, 0, 0); ctx.restore();
+  return c;
+}
+
+// ═══════════════════════════════════════════════════════════
+//  SEARCH BY NAME
+// ═══════════════════════════════════════════════════════════
+window.searchCI = q => {
+  const box = document.getElementById('name-results');
+  q = q.trim();
+  if (!q) { box.innerHTML = ''; return; }
+  const matches = allAttendees.filter(a => (a.name||'').toLowerCase().includes(q.toLowerCase()));
+  if (!matches.length) { box.innerHTML = '<p style="color:var(--muted);font-size:0.84rem;padding:8px 0">No attendee found.</p>'; return; }
+  const presSet = new Set(allAttendance.map(a => a.attendeeId));
+  box.innerHTML = '';
+  matches.slice(0,8).forEach(a => {
+    const done = presSet.has(a.id);
+    const row  = document.createElement('div');
+    row.className = 'name-result-row' + (done ? ' present' : '');
+    row.innerHTML = `<div><div style="font-weight:600;font-size:0.95rem">${esc(a.name)}</div><div style="font-size:0.76rem;color:var(--muted)">${esc(a.phone||'')}</div></div><span class="badge ${done?'badge-present':'badge-absent'}">${done?'✓ Present':'Tap to check in'}</span>`;
+    if (!done) row.onclick = async () => {
+      box.innerHTML = '';
+      document.getElementById('name-search').value = '';
+      await checkIn(a.id);
+    };
+    box.appendChild(row);
+  });
+};
+
+window.manualCI = async () => {
+  const id = document.getElementById('manual-id').value.trim();
+  if (!id) return;
+  await checkIn(id);
+  document.getElementById('manual-id').value = '';
+};
+
+// ═══════════════════════════════════════════════════════════
+//  CHECK-IN LOGIC
+// ═══════════════════════════════════════════════════════════
+async function checkIn(raw) {
+  let id = raw || '';
+  // Extract ID from check-in URL if scanned via native camera
+  if (id.includes('#C/')) id = id.split('#C/').pop();
+  if (!id || id.startsWith('http')) return;
+
+  const sr = document.getElementById('scan-result');
+  sr.className = 'scan-result'; sr.style.display = 'none';
+
+  let att;
+  try { const doc = await db.doc('attendees/' + id).get(); att = doc.exists ? doc.data() : null; } catch(e) { showSR('error','❌','Database error', e.message); return; }
+  if (!att) { showSR('error','❌','Unknown ID', 'Not in the attendee list.'); return; }
+
+  try {
+    const ex = await db.collection('attendance').where('attendeeId','==',id).limit(1).get();
+    if (!ex.empty) {
+      const p = ex.docs[0].data();
+      showSR('dup','🔄', att.name, 'Already checked in at ' + fmt(p.scannedAt));
+      return;
+    }
+  } catch(e) {}
+
+  const lid = uid();
+  const rec = { id: lid, attendeeId: id, name: att.name, phone: att.phone||'', scannedAt: Date.now() };
+  try {
+    await db.doc('attendance/' + lid).set(rec);
+    allAttendance.push(rec); updateStats();
+    showSR('success','✅', att.name, 'Checked in at ' + fmt(Date.now()));
+  } catch(e) { showSR('error','❌','Save failed', e.message); }
+}
+
+function showSR(type, icon, name, msg) {
+  const sr = document.getElementById('scan-result');
+  sr.className = 'scan-result ' + type; sr.style.display = 'block';
+  document.getElementById('sr-icon').textContent = icon;
+  document.getElementById('sr-name').textContent = name;
+  document.getElementById('sr-msg').textContent  = msg;
+}
+
+// ═══════════════════════════════════════════════════════════
+//  LOG
+// ═══════════════════════════════════════════════════════════
+window.loadLog = async () => {
+  const el = document.getElementById('log-list');
+  el.innerHTML = '<div class="loading"><div class="spinner"></div>Loading…</div>';
+  try {
+    const snap = await db.collection('attendance').orderBy('scannedAt','desc').get();
+    allAttendance = snap.docs.map(d => d.data()); updateStats();
+    if (!allAttendance.length) { el.innerHTML = '<div class="empty"><div class="ei">📋</div><p>No check-ins yet.</p></div>'; return; }
+    el.innerHTML = allAttendance.map(a => `
+      <div class="log-item">
+        <div class="avatar">${esc(ini(a.name||''))}</div>
+        <div style="flex:1">
+          <div style="font-weight:600;font-size:0.88rem">${esc(a.name||'')}</div>
+          <div style="font-size:0.74rem;color:var(--muted)">${esc(a.phone||'')}</div>
+        </div>
+        <div style="font-size:0.74rem;color:var(--muted);white-space:nowrap">${fmt(a.scannedAt)}</div>
+      </div>`).join('');
+  } catch(e) { el.innerHTML = `<div class="empty"><div class="ei">⚠️</div><p>${esc(e.message)}</p></div>`; }
+};
+
+window.exportLogCSV = () => {
+  const rows = [['Name','Phone','Checked In At']];
+  allAttendance.forEach(a => rows.push([a.name, a.phone||'', fmt(a.scannedAt)]));
+  dlCSV(rows, 'attendance_log.csv');
+};
+
+function dlCSV(rows, fname) {
+  const csv = rows.map(r => r.map(v => '"' + String(v).replace(/"/g,'""') + '"').join(',')).join('\n');
+  const a   = Object.assign(document.createElement('a'), {
+    href: URL.createObjectURL(new Blob([csv], {type:'text/csv'})),
+    download: fname
+  });
+  a.click();
+}
+</script>
+</body>
+</html>
