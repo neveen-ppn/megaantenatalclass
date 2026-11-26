@@ -5,29 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Mega Antenatal Event — Attendance</title>
 
-<!-- ════════════════════════════════════════════════════════
-     SETUP — fill in these 3 things before uploading
-     ════════════════════════════════════════════════════════
-
-  1. STAFF_PIN  — 4-digit PIN your team will enter to access admin
-  2. APP_URL    — your GitHub Pages URL (no trailing slash)
-  3. firebaseConfig — from Firebase Console → Project Settings → Your Apps
-
-  FIRESTORE RULES — paste this in Firebase Console → Firestore → Rules:
-  ───────────────────────────────────────────────────────────
-  rules_version = '2';
-  service cloud.firestore {
-    match /databases/{database}/documents {
-      match /{document=**} {
-        allow read, write: if true;
-      }
-    }
-  }
-  ─────────────────────────────────────────────────────────── -->
-
 <script>
-  const STAFF_PIN = '1234';  // ← CHANGE THIS
-  const APP_URL   = 'https://YOUR-USERNAME.github.io/YOUR-REPO'; // ← CHANGE THIS
+  const STAFF_PIN = '1234';
+  const APP_URL   = 'https://neveen-ppn.github.io/megaantenatalclass';
 
   const firebaseConfig = {
     apiKey:            "AIzaSyD6gHW8LraXOfxuER_T6igTmckZ41XR1dM",
@@ -327,7 +307,6 @@ input[type=file]{display:none}
         <button class="btn btn-pink" id="btn-start-cam" onclick="startCamera()">📷 Start Camera</button>
         <button class="btn btn-sm btn-outline" id="btn-stop-cam" onclick="stopCamera()" style="display:none">Stop</button>
       </div>
-      <!-- photo fallback -->
       <div id="cam-fallback" style="display:none">
         <p style="font-size:0.82rem;color:var(--muted);margin-bottom:8px">Camera unavailable — take a photo instead:</p>
         <label class="btn btn-outline btn-sm" style="cursor:pointer">
@@ -405,22 +384,18 @@ function updateStats() {
   const raw = location.hash.slice(1);
   if (!raw) return;
 
-  // Check-in URL scanned by staff with native camera
   if (raw.startsWith('C/')) {
     const id = raw.slice(2);
-    // Check if PIN already entered this session
     if (sessionStorage.getItem('staff') === '1') {
       showApp();
       go('scan');
       await checkIn(id);
     } else {
-      // Show PIN screen, then auto check-in after PIN entry
       window._pendingCI = id;
     }
     return;
   }
 
-  // Attendee ticket view
   if (raw.startsWith('ATT-')) {
     const commaIdx = raw.indexOf(',');
     const id   = commaIdx > -1 ? raw.slice(0, commaIdx) : raw;
@@ -447,7 +422,6 @@ function showTicket(id, name) {
 // ═══════════════════════════════════════════════════════════
 let _pin = '';
 
-// If already authenticated this session, skip PIN
 if (sessionStorage.getItem('staff') === '1' && !document.getElementById('ticket-view').style.display.includes('flex')) {
   showApp();
 }
@@ -488,7 +462,6 @@ function checkPin() {
 async function showApp() {
   document.getElementById('pin-screen').style.display = 'none';
   document.getElementById('app').style.display = 'block';
-  // Load data
   try {
     const [aS, lS] = await Promise.all([
       db.collection('attendees').get(),
@@ -750,7 +723,6 @@ function _scanLoop() {
     c.width = v.videoWidth; c.height = v.videoHeight;
     const ctx = c.getContext('2d');
     ctx.drawImage(v, 0, 0);
-    // BarcodeDetector (Android Chrome — fastest)
     if (typeof BarcodeDetector !== 'undefined') {
       new BarcodeDetector({ formats: ['qr_code'] }).detect(c).then(results => {
         if (results.length && !_scanCooldown) {
@@ -760,7 +732,6 @@ function _scanLoop() {
         }
       }).catch(() => {});
     }
-    // jsQR fallback
     if (typeof jsQR !== 'undefined') {
       const d    = ctx.getImageData(0, 0, c.width, c.height);
       const code = jsQR(d.data, d.width, d.height, { inversionAttempts: 'dontInvert' });
@@ -775,7 +746,6 @@ function _scanLoop() {
   _scanRaf = requestAnimationFrame(_scanLoop);
 }
 
-// Photo fallback (EXIF-corrected)
 window.onScanFile = async input => {
   const file = input.files[0]; if (!file) return;
   const st = document.getElementById('scan-status');
@@ -875,7 +845,6 @@ window.manualCI = async () => {
 // ═══════════════════════════════════════════════════════════
 async function checkIn(raw) {
   let id = raw || '';
-  // Extract ID from check-in URL if scanned via native camera
   if (id.includes('#C/')) id = id.split('#C/').pop();
   if (!id || id.startsWith('http')) return;
 
