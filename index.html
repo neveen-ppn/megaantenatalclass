@@ -320,6 +320,17 @@ function showTicket(id,name){
 }
 
 let _pin='';
+const LOCK_MS=5*60*1000;
+function isUnlocked(){return Date.now()<Number(localStorage.getItem('staffUntil')||0);}
+function lockIfExpired(){
+  if(document.getElementById('app').style.display!=='block'||isUnlocked())return;
+  stopCamera();
+  const m=document.getElementById('del-modal');if(m)m.remove();
+  document.getElementById('app').style.display='none';
+  document.getElementById('pin-screen').style.display='';
+}
+setInterval(lockIfExpired,1000);
+document.addEventListener('visibilitychange',lockIfExpired);
 
 function pinKey(k){
   const err=document.getElementById('pin-err');
@@ -331,13 +342,26 @@ function pinKey(k){
 }
 function updateDots(){for(let i=0;i<6;i++)document.getElementById('pd'+i).classList.toggle('filled',i<_pin.length);}
 function checkPin(){
-  if(_pin===STAFF_PIN){sessionStorage.setItem('staff','1');if(window._pendingCI){showApp();go('scan');checkIn(window._pendingCI).then(()=>{window._pendingCI=null;});}else{showApp();}}
-  else{document.getElementById('pin-err').textContent='Incorrect PIN. Try again.';_pin='';updateDots();}
+  const ok=_pin===STAFF_PIN;_pin='';updateDots();
+  const err=document.getElementById('pin-err');
+  if(!ok){err.textContent='Incorrect PIN. Try again.';return;}
+  err.textContent='';
+  localStorage.setItem('staffUntil',Date.now()+LOCK_MS);
+  showApp();
+  if(window._pendingCI){const id=window._pendingCI;window._pendingCI=null;go('scan');checkIn(id);}
+  else if(document.getElementById('tab-scan').classList.contains('active'))startCamera();
 }
 async function showApp(){
   document.getElementById('pin-screen').style.display='none';
   document.getElementById('app').style.display='block';
-  try{const[aS,lS]=await Promise.all([db.collection('attendees').get(),db.collection('attendance').get()]);allAttendees=aS.docs.map(d=>d.data());allAttendance=lS.docs.map(d=>d.data());updateStats();}catch(e){}
+  try{await loadData();}catch(e){}
+}
+async function loadData(){
+  const[aS,lS]=await Promise.all([db.collection('attendees').get(),db.collection('attendance').get()]);
+  allAttendees=aS.docs.map(d=>d.data()).sort((a,b)=>a.registeredAt-b.registeredAt);
+  const ids=new Set(allAttendees.map(a=>a.id));
+  allAttendance=lS.docs.map(d=>d.data()).filter(r=>ids.has(r.attendeeId)).sort((a,b)=>b.scannedAt-a.scannedAt);
+  updateStats();
 }
 
 function go(name){
@@ -391,7 +415,7 @@ window.dlTemplate=()=>{const csv='name,phone\nAmara Osei,+601234567890\nFatima A
 
 window.loadQRs=async()=>{
   const wrap=document.getElementById('qr-grid-wrap');wrap.innerHTML='<div class="loading"><div class="spinner"></div>Loading...</div>';
-  try{const[aS,lS]=await Promise.all([db.collection('attendees').orderBy('registeredAt','asc').get(),db.collection('attendance').get()]);allAttendees=aS.docs.map(d=>d.data());allAttendance=lS.docs.map(d=>d.data());updateStats();renderGrid(allAttendees);}
+  try{await loadData();renderGrid(allAttendees);}
   catch(e){wrap.innerHTML=`<div class="empty"><div class="ei">&#9888;</div><p>${esc(e.message)}</p></div>`;}
 };
 function renderGrid(list){
@@ -440,9 +464,11 @@ function confirmDelete(a){
 async function doDelete(id){
   const btn=document.getElementById('del-confirm-btn');btn.disabled=true;btn.textContent='Deleting...';
   try{
-    await db.doc('attendees/'+id).delete();
     const snap=await db.collection('attendance').where('attendeeId','==',id).get();
-    await Promise.all(snap.docs.map(d=>d.ref.delete()));
+    const batch=db.batch();
+    snap.docs.forEach(d=>batch.delete(d.ref));
+    batch.delete(db.doc('attendees/'+id));
+    await batch.commit();
     allAttendees=allAttendees.filter(a=>a.id!==id);
     allAttendance=allAttendance.filter(a=>a.attendeeId!==id);
     updateStats();document.getElementById('del-modal').remove();renderGrid(allAttendees);
@@ -476,6 +502,7 @@ window.startCamera=async()=>{
   st.textContent='Starting camera...';
   try{
     _scanStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280},height:{ideal:720}},audio:false});
+    if(document.getElementById('app').style.display!=='block'){stopCamera();return;}
     v.srcObject=_scanStream;await v.play();wrap.style.display='block';
     document.getElementById('btn-start-cam').style.display='none';document.getElementById('btn-stop-cam').style.display='inline-flex';document.getElementById('cam-fallback').style.display='none';
     st.textContent='Point camera at QR code...';_scanLoop();
@@ -548,7 +575,7 @@ function showSR(type,icon,name,msg){
 
 window.loadLog=async()=>{
   const el=document.getElementById('log-list');el.innerHTML='<div class="loading"><div class="spinner"></div>Loading...</div>';
-  try{const snap=await db.collection('attendance').orderBy('scannedAt','desc').get();allAttendance=snap.docs.map(d=>d.data());updateStats();
+  try{await loadData();
     if(!allAttendance.length){el.innerHTML='<div class="empty"><div class="ei">&#128203;</div><p>No check-ins yet.</p></div>';return;}
     el.innerHTML=allAttendance.map(a=>`<div class="log-item"><div class="avatar">${esc(ini(a.name||''))}</div><div style="flex:1"><div style="font-weight:600;font-size:0.88rem">${esc(a.name||'')}</div><div style="font-size:0.74rem;color:var(--muted)">${esc(a.phone||'')}</div></div><div style="font-size:0.74rem;color:var(--muted);white-space:nowrap">${fmt(a.scannedAt)}</div></div>`).join('');
   }catch(e){el.innerHTML=`<div class="empty"><div class="ei">&#9888;</div><p>${esc(e.message)}</p></div>`;}
@@ -558,11 +585,11 @@ function dlCSV(rows,fname){const csv=rows.map(r=>r.map(v=>'"'+String(v).replace(
 
 (async function handleHash(){
   const raw=location.hash.slice(1);if(!raw)return;
-  if(raw.startsWith('C/')){const id=raw.slice(2);if(sessionStorage.getItem('staff')==='1'){showApp();go('scan');await checkIn(id);}else{window._pendingCI=id;}return;}
+  if(raw.startsWith('C/')){const id=raw.slice(2);if(isUnlocked()){showApp();go('scan');await checkIn(id);}else{window._pendingCI=id;}return;}
   if(raw.startsWith('ATT-')){const ci=raw.indexOf(','),id=ci>-1?raw.slice(0,ci):raw,name=ci>-1?decodeURIComponent(raw.slice(ci+1)):'';showTicket(id,name);}
 })();
 
-if(sessionStorage.getItem('staff')==='1'&&!location.hash.startsWith('#ATT-')&&!location.hash.startsWith('#C/')){showApp();}
+if(isUnlocked()&&!location.hash.startsWith('#ATT-')&&!location.hash.startsWith('#C/')){showApp();}
 </script>
 </body>
 </html>
